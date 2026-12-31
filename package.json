@@ -1,0 +1,19 @@
+{
+  "name": "rose-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Rose (@rhq/rose) — Speech, locally. Offline-first speech recognition SDK for React Native powered by TinyASR.",
+  "workspaces": [
+    "packages/react-native",
+    "example/expo-app"
+  ],
+  "scripts": {
+    "build": "npm --workspace=@rhq/rose run build",
+    "typecheck": "npm --workspace=@rhq/rose run typecheck && npm --workspace=rose-example-app run typecheck",
+    "test": "npm --workspace=@rhq/rose test",
+    "build:android": "./scripts/build-android.sh",
+    "download:en": "./scripts/download-model.sh en",
+    "verify:en": "./scripts/verify-model.sh en"
+  },
+  "license": "Apache-2.0"
+}

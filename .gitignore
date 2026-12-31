@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+packages/react-native/build/
+packages/react-native/lib/
+packages/react-native/android/build/
+packages/react-native/android/.cxx/
+packages/react-native/android/src/main/jniLibs/
+packages/react-native/android/src/main/cpp/prebuilt/
+native/build/
+native/tinyasr/target/
+
+# Downloaded model binaries (keep out of Git history and npm tarball)
+models/*.tzf
+models/*.tzf.gz
+models/*.onnx
+models/*.onnx.gz
+models/*.bin
+models/*.bin.gz
+models/*.tpar
+models/*.tpar.gz
+models/*.tmp
+
+# Example app generated/local files
+example/expo-app/.expo/
+example/expo-app/android/
+example/expo-app/ios/
+example/expo-app/dist/
+example/expo-app/web-build/
+.gradle
+
+# Test & coverage artifacts
+coverage/
+tests/.build/
+*.apk
+*.aab
+*.tgz
+*.log
+.directory
+.DS_Store

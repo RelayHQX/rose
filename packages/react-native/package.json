@@ -1,0 +1,61 @@
+{
+  "name": "@rhq/rose",
+  "version": "0.1.0",
+  "description": "Speech, locally. An offline-first speech recognition SDK for React Native and Expo powered by TinyASR.",
+  "main": "build/index.js",
+  "module": "build/index.js",
+  "types": "build/index.d.ts",
+  "react-native": "src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./build/index.d.ts",
+      "react-native": "./src/index.ts",
+      "default": "./build/index.js"
+    }
+  },
+  "files": [
+    "src",
+    "build",
+    "android/build.gradle",
+    "android/src/main/AndroidManifest.xml",
+    "android/src/main/java",
+    "android/src/main/cpp/CMakeLists.txt",
+    "android/src/main/cpp/rose_jni.cpp",
+    "android/src/main/cpp/include",
+    "android/src/main/cpp/prebuilt",
+    "expo-module.config.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --experimental-strip-types --test test/*.test.ts",
+    "clean": "rm -rf build"
+  },
+  "keywords": [
+    "react-native",
+    "expo",
+    "speech-to-text",
+    "asr",
+    "offline",
+    "tinyasr",
+    "voice-recognition",
+    "android"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RelayHQX/rose.git",
+    "directory": "packages/react-native"
+  },
+  "license": "Apache-2.0",
+  "peerDependencies": {
+    "expo": "*",
+    "expo-modules-core": "*",
+    "react": "*",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}
