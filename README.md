@@ -2,11 +2,11 @@
 
 **Speech, locally.**
 
-An offline-first, on-device speech recognition SDK for React Native and Expo, powered by [TinyASR](https://github.com/RelayHQX/tinyasr).
+An offline-first, on-device speech recognition SDK for React Native and Expo, powered by [`RelayHQX/tinyasr`](https://github.com/RelayHQX/tinyasr) — forked from the upstream [**TinyASR**](https://github.com/dkaraush/tinyasr) engine and [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) models backed by Telegram.
 
 - **GitHub:** [`RelayHQX/rose`](https://github.com/RelayHQX/rose)
 - **Package:** [`@rhq/rose`](packages/react-native/README.md)
-- **Engine:** [`RelayHQX/tinyasr`](https://github.com/RelayHQX/tinyasr) (Rust + INT4 Zipformer + Silero VAD + TinyPAR)
+- **Engine:** [`RelayHQX/tinyasr`](https://github.com/RelayHQX/tinyasr) (fork of [`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr), Rust + INT4 Zipformer + Silero VAD + TinyPAR)
 - **First platform:** Android (`arm64-v8a`, `x86_64`)
 
 ## Highlights
@@ -82,6 +82,10 @@ bash tests/native/run_native_test.sh
 - [Models, Storage & Extra Sources](docs/models.md)
 - [Android Setup](docs/android-setup.md)
 
-## Licensing
+## Credits & Licensing
 
-`@rhq/rose` and TinyASR source code are licensed under the [Apache License 2.0](LICENSE). Silero VAD (`silero_vad.onnx`) is licensed under MIT. Verify individual model dataset attributions before redistribution.
+- **Upstream Recognition Engine & Models:** Built on [**TinyASR**](https://github.com/dkaraush/tinyasr) by Daniil Karaush and the [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) model collection backed by Telegram (Apache-2.0).
+- **Voice Activity Detection:** [Silero VAD](https://github.com/snakers4/silero-vad) (`silero_vad.onnx`, MIT).
+- **Training Data Attribution:** TinyASR models were trained primarily on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (ESPnet, CC BY 3.0).
+
+`@rhq/rose` and TinyASR source code are licensed under the [Apache License 2.0](LICENSE). Verify individual model dataset attributions before redistribution.

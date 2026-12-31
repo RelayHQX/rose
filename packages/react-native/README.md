@@ -2,7 +2,7 @@
 
 **Speech, locally.**
 
-An offline-first, on-device speech-to-text SDK for **React Native** and **Expo**, powered by [TinyASR](https://github.com/RelayHQX/tinyasr) (quantized INT4 Zipformer + Silero VAD + optional TinyPAR paragraph segmentation).
+An offline-first, on-device speech-to-text SDK for **React Native** and **Expo**, powered by [**TinyASR**](https://github.com/dkaraush/tinyasr) (forked at [`RelayHQX/tinyasr`](https://github.com/RelayHQX/tinyasr)) and the [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) quantized INT4 Zipformer models backed by Telegram, alongside Silero VAD and optional TinyPAR paragraph segmentation.
 
 - **100% on-device inference** — zero cloud audio streaming, works offline after model download or import.
 - **Download once, store permanently** — models are saved in persistent app storage (`context.filesDir/rose-models` or custom `modelsDir`), SHA-256 verified, and never re-downloaded unless `force: true` or deleted.
@@ -164,6 +164,9 @@ await Rose.start({
 });
 ```
 
-## License
+## Credits & License
 
-Apache-2.0. See [LICENSE](../../LICENSE). Silero VAD (`silero_vad.onnx`) is licensed under MIT.
+- **Upstream Engine & Models:** Powered by [**TinyASR**](https://github.com/dkaraush/tinyasr) (`dkaraush/tinyasr`) and the [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) models backed by Telegram (Apache-2.0).
+- **Voice Activity Detection:** [Silero VAD](https://github.com/snakers4/silero-vad) (MIT).
+
+Apache-2.0. See [LICENSE](../../LICENSE).
