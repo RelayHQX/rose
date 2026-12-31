@@ -40,12 +40,13 @@ class RoseModule : Module() {
 
       val customDir = (options["modelsDir"] as? String)?.takeIf { it.isNotBlank() }
       val modelsDir = if (customDir != null) File(customDir) else File(context.filesDir, "rose-models")
+      val manifestUrl = (options["manifestUrl"] as? String)?.takeIf { it.isNotBlank() }
 
       threads = (options["threads"] as? Number)?.toInt() ?: 0
       enableParagraphSegmentation = (options["enableParagraphSegmentation"] as? Boolean) ?: false
 
       emitter.emitStateChange("initializing")
-      modelManager = RoseModelManager(modelsDir, manifestJson, emitter)
+      modelManager = RoseModelManager(modelsDir, manifestJson, emitter, context, manifestUrl)
       if (engine == null) {
         engine = RoseEngine(emitter)
       }
@@ -57,16 +58,51 @@ class RoseModule : Module() {
       mgr.listModels(engine?.loadedModelId)
     }
 
+    AsyncFunction("isModelInstalled") { modelId: String ->
+      requireManager().isModelInstalled(modelId)
+    }
+
+    AsyncFunction("getModelPath") { modelId: String ->
+      requireManager().getModelPath(modelId)
+    }
+
+    AsyncFunction("verifyModel") { modelId: String ->
+      requireManager().verifyModel(modelId)
+    }
+
+    AsyncFunction("registerModels") { modelsJson: String ->
+      val mgr = requireManager()
+      mgr.registerModels(modelsJson, engine?.loadedModelId)
+    }
+
     AsyncFunction("downloadModel") { modelId: String, options: Map<String, Any?> ->
       val mgr = requireManager()
       val overrideUrl = options["url"] as? String
+      val rawMirrors = options["mirrors"] as? List<*>
+      val overrideMirrors = rawMirrors?.mapNotNull { it as? String } ?: emptyList()
       val overrideSha256 = options["sha256"] as? String
       val includePara = (options["includeParagraphModel"] as? Boolean) ?: false
+      val force = (options["force"] as? Boolean) ?: false
       mgr.downloadModel(
         modelIdOrLanguage = modelId,
         overrideUrl = overrideUrl,
+        overrideMirrors = overrideMirrors,
         overrideSha256 = overrideSha256,
         includeParagraphModel = includePara,
+        force = force,
+        loadedModelId = engine?.loadedModelId
+      )
+    }
+
+    AsyncFunction("importModel") { modelId: String, sourceUriOrPath: String, options: Map<String, Any?> ->
+      val mgr = requireManager()
+      val expectedSha = options["sha256"] as? String
+      val vadPath = options["vadPath"] as? String
+      mgr.importModel(
+        modelIdOrLanguage = modelId,
+        sourceUriOrPath = sourceUriOrPath,
+        expectedSha256 = expectedSha,
+        vadSourceUriOrPath = vadPath,
         loadedModelId = engine?.loadedModelId
       )
     }
@@ -83,6 +119,20 @@ class RoseModule : Module() {
       val mgr = requireManager()
       val eng = requireEngine()
       val paths = mgr.resolveLoadPaths(modelId, enableParagraphSegmentation)
+      eng.loadModel(paths.modelId, paths.asrPath, paths.vadPath, paths.paraPath, threads)
+    }
+
+    AsyncFunction("loadModelFromPath") { options: Map<String, Any?> ->
+      val mgr = requireManager()
+      val eng = requireEngine()
+      val asrPath = (options["asrPath"] as? String)?.trim()
+      if (asrPath.isNullOrEmpty()) {
+        throw CodedException("INVALID_ARGUMENT", "[INVALID_ARGUMENT] options.asrPath is required.", null)
+      }
+      val vadPath = options["vadPath"] as? String
+      val paraPath = options["paraPath"] as? String
+      val modelId = options["modelId"] as? String
+      val paths = mgr.resolveCustomLoadPaths(asrPath, vadPath, paraPath, modelId, enableParagraphSegmentation)
       eng.loadModel(paths.modelId, paths.asrPath, paths.vadPath, paths.paraPath, threads)
     }
 

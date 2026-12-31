@@ -12,6 +12,7 @@ import {
   toRoseError,
   type RoseEventMap,
   type RoseEventName,
+  type RoseManifestModelEntry,
   type RoseModelInfo,
   type RoseNativeModuleInterface,
 } from '../build/index.js';
@@ -20,7 +21,9 @@ function createMockNativeModule() {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const listeners = new Map<RoseEventName, Set<(event: unknown) => void>>();
   let loadedModel: string | null = null;
-  const downloaded = new Set<string>();
+  let models: RoseManifestModelEntry[] = [...DEFAULT_MANIFEST.models];
+  const downloaded = new Map<string, string>();
+  let downloadHits = 0;
 
   const emit = <K extends RoseEventName>(name: K, payload: RoseEventMap[K]) => {
     const set = listeners.get(name);
@@ -30,28 +33,58 @@ function createMockNativeModule() {
     }
   };
 
+  const toInfo = (m: RoseManifestModelEntry): RoseModelInfo => ({
+    ...m,
+    installed: downloaded.has(m.id),
+    loaded: loadedModel === m.id,
+    localPath: downloaded.get(m.id),
+    installedSize: downloaded.has(m.id) ? m.size : undefined,
+  });
+
   const mock: RoseNativeModuleInterface = {
     async initialize(options) {
       calls.push({ method: 'initialize', args: [options] });
+      const parsed = JSON.parse(options.manifestJson) as { models: RoseManifestModelEntry[] };
+      models = parsed.models;
     },
     async listModels(): Promise<RoseModelInfo[]> {
       calls.push({ method: 'listModels', args: [] });
-      return DEFAULT_MANIFEST.models.map((m) => ({
-        ...m,
-        installed: downloaded.has(m.id),
-        loaded: loadedModel === m.id,
-        localPath: downloaded.has(m.id) ? `/data/rose/${m.file}` : undefined,
-      }));
+      return models.map(toInfo);
+    },
+    async isModelInstalled(modelId) {
+      calls.push({ method: 'isModelInstalled', args: [modelId] });
+      return downloaded.has(modelId);
+    },
+    async getModelPath(modelId) {
+      calls.push({ method: 'getModelPath', args: [modelId] });
+      return downloaded.get(modelId) ?? null;
+    },
+    async verifyModel(modelId) {
+      calls.push({ method: 'verifyModel', args: [modelId] });
+      return downloaded.has(modelId);
+    },
+    async registerModels(modelsJson) {
+      calls.push({ method: 'registerModels', args: [modelsJson] });
+      const extra = JSON.parse(modelsJson) as RoseManifestModelEntry[];
+      for (const item of extra) {
+        const idx = models.findIndex((m) => m.id === item.id);
+        if (idx >= 0) models[idx] = item;
+        else models.push(item);
+      }
+      return models.map(toInfo);
     },
     async downloadModel(modelId, options) {
       calls.push({ method: 'downloadModel', args: [modelId, options] });
-      const entry = DEFAULT_MANIFEST.models.find(
+      const entry = models.find(
         (m) => m.id === modelId || m.languages.includes(modelId)
       );
       if (!entry) {
         throw new Error(`[MODEL_NOT_FOUND] Unknown model ${modelId}`);
       }
-      downloaded.add(entry.id);
+      if (!downloaded.has(entry.id) || options.force) {
+        downloadHits++;
+        downloaded.set(entry.id, `/data/rose/${entry.file}`);
+      }
       emit('onDownloadProgress', {
         modelId: entry.id,
         bytesWritten: entry.size,
@@ -59,12 +92,16 @@ function createMockNativeModule() {
         progress: 1,
         stage: 'complete',
       });
-      return {
-        ...entry,
-        installed: true,
-        loaded: loadedModel === entry.id,
-        localPath: `/data/rose/${entry.file}`,
-      };
+      return toInfo(entry);
+    },
+    async importModel(modelId, sourceUriOrPath, options) {
+      calls.push({ method: 'importModel', args: [modelId, sourceUriOrPath, options] });
+      const entry = models.find((m) => m.id === modelId);
+      if (!entry) {
+        throw new Error(`[MODEL_NOT_FOUND] Unknown model ${modelId}`);
+      }
+      downloaded.set(entry.id, `/data/rose/${entry.file}`);
+      return toInfo(entry);
     },
     async deleteModel(modelId) {
       calls.push({ method: 'deleteModel', args: [modelId] });
@@ -76,8 +113,13 @@ function createMockNativeModule() {
         throw new Error(`[MODEL_NOT_DOWNLOADED] Model ${modelId} missing`);
       }
       loadedModel = modelId;
-      const entry = DEFAULT_MANIFEST.models.find((m) => m.id === modelId);
+      const entry = models.find((m) => m.id === modelId);
       return entry ? entry.languages : [modelId];
+    },
+    async loadModelFromPath(options) {
+      calls.push({ method: 'loadModelFromPath', args: [options] });
+      loadedModel = options.modelId ?? 'custom';
+      return ['en'];
     },
     async unloadModel() {
       calls.push({ method: 'unloadModel', args: [] });
@@ -165,8 +207,17 @@ function createMockNativeModule() {
     },
   };
 
-  return { mock, calls, emit };
+  return { mock, calls, emit, getDownloadHits: () => downloadHits };
 }
+
+test('DEFAULT_MANIFEST includes all TinyASR models with fallback mirrors', () => {
+  assert.equal(DEFAULT_MANIFEST.models.length, 38);
+  for (const model of DEFAULT_MANIFEST.models) {
+    assert.ok(model.url.startsWith('https://huggingface.co/TelegramMessenger/TinyASR/'));
+    assert.ok(Array.isArray(model.mirrors) && model.mirrors.length >= 1);
+    assert.ok(model.compressedSha256 && model.compressedSha256.length === 64);
+  }
+});
 
 test('joinRoseWords handles spaces, join=true, and newlines', () => {
   assert.equal(
@@ -242,17 +293,55 @@ test('toRoseError extracts bracketed native error codes', () => {
   assert.equal(err.message, 'SHA-256 mismatch');
 });
 
-test('Rose SDK full dictation and file transcription lifecycle', async () => {
-  const { mock, calls } = createMockNativeModule();
+test('Rose SDK persistent storage, importFile, extraModels, and dictation lifecycle', async () => {
+  const { mock, calls, getDownloadHits } = createMockNativeModule();
   setRoseNativeModule(mock);
 
   try {
-    await Rose.initialize();
-    const modelsBefore = await Rose.models.list();
-    assert.ok(modelsBefore.some((m) => m.id === 'en' && !m.installed));
+    const customModel: RoseManifestModelEntry = {
+      id: 'en-custom',
+      name: 'Custom English',
+      defaultLanguage: 'en',
+      languages: ['en'],
+      file: 'en-custom.tzf',
+      url: 'https://cdn.example.com/en-custom.tzf.gz',
+      compression: 'gzip',
+      sha256: '',
+      size: 0,
+    };
 
-    const downloaded = await Rose.models.download('en');
-    assert.equal(downloaded.installed, true);
+    await Rose.initialize({ extraModels: [customModel] });
+    assert.equal(await Rose.models.isInstalled('en'), false);
+    assert.equal(await Rose.models.getPath('en'), null);
+
+    // Download once -> saved persistently; second call skips download
+    await Rose.models.download('en');
+    await Rose.models.download('en');
+    assert.equal(getDownloadHits(), 1);
+    assert.equal(await Rose.models.isInstalled('en'), true);
+    assert.equal(await Rose.models.getPath('en'), '/data/rose/en-es-it-pt.tzf');
+    assert.equal(await Rose.models.verify('en'), true);
+
+    // Force download re-fetches explicitly
+    await Rose.models.download('en', { force: true });
+    assert.equal(getDownloadHits(), 2);
+
+    // Register extra source & import local file
+    const registered = await Rose.models.register({
+      id: 'bn-local',
+      name: 'Bengali Local',
+      defaultLanguage: 'bn',
+      languages: ['bn'],
+      file: 'bn-local.tzf',
+      url: 'https://cdn.example.com/bn.tzf.gz',
+      sha256: '',
+      size: 0,
+    });
+    assert.ok(registered.some((m) => m.id === 'bn-local'));
+    assert.ok(registered.some((m) => m.id === 'en-custom'));
+
+    const imported = await Rose.models.importFile('bn-local', 'file:///sdcard/Download/bn.tzf');
+    assert.equal(imported.installed, true);
 
     const langs = await Rose.models.load('en');
     assert.deepEqual(langs, ['en', 'es', 'it', 'pt']);
@@ -270,6 +359,7 @@ test('Rose SDK full dictation and file transcription lifecycle', async () => {
       'final:Hello world.:true',
     ]);
 
+    await Rose.models.loadFromPath({ asrPath: '/sdcard/Download/custom.tzf' });
     const fileRes = await Rose.transcribeFile('/tmp/sample.wav', { language: 'en' });
     assert.equal(fileRes.text, 'File transcript.');
 

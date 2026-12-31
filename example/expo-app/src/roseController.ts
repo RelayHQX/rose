@@ -2,6 +2,7 @@ import {
   Rose,
   type RoseDownloadProgressEvent,
   type RoseEngineState,
+  type RoseManifestModelEntry,
   type RoseModelInfo,
   type RoseTranscriptionEvent,
 } from '@rhq/rose';
@@ -23,8 +24,8 @@ export type SnapshotListener = (snapshot: RoseControllerSnapshot) => void;
 
 /**
  * Framework-agnostic controller backing the Expo example app.
- * Manages initialization, model download/load, live committed vs partial transcript state,
- * and file transcription.
+ * Manages initialization, persistent model storage, local import, custom sources,
+ * live committed vs partial transcript state, and file transcription.
  */
 export class RoseDemoController {
   private snapshot: RoseControllerSnapshot = {
@@ -115,9 +116,16 @@ export class RoseDemoController {
     this.update({ models });
   }
 
+  setLanguage(language: string): void {
+    this.update({ selectedLanguage: language });
+  }
+
   async downloadAndLoad(modelId: string): Promise<void> {
     this.update({ error: null });
-    await Rose.models.download(modelId, { includeParagraphModel: true });
+    const alreadySaved = await Rose.models.isInstalled(modelId);
+    if (!alreadySaved) {
+      await Rose.models.download(modelId, { includeParagraphModel: true });
+    }
     await Rose.models.load(modelId);
     await this.refreshModels();
     const target = this.snapshot.models.find((m) => m.id === modelId);
@@ -134,6 +142,25 @@ export class RoseDemoController {
     this.update({
       selectedLanguage: target?.defaultLanguage ?? modelId,
     });
+  }
+
+  async importLocalModel(modelId: string, sourceUri: string): Promise<void> {
+    this.update({ error: null });
+    await Rose.models.importFile(modelId, sourceUri);
+    await Rose.models.load(modelId);
+    await this.refreshModels();
+  }
+
+  async deleteModel(modelId: string): Promise<void> {
+    this.update({ error: null });
+    await Rose.models.remove(modelId);
+    await this.refreshModels();
+  }
+
+  async registerExtraModel(entry: RoseManifestModelEntry): Promise<void> {
+    this.update({ error: null });
+    const models = await Rose.models.register(entry);
+    this.update({ models });
   }
 
   async startDictation(language = this.snapshot.selectedLanguage): Promise<void> {

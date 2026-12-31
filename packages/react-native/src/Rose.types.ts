@@ -46,10 +46,14 @@ export interface RoseManifestModelEntry {
   languages: string[];
   file: string;
   url: string;
+  /** Optional fallback mirror URLs tried sequentially if the primary URL fails. */
+  mirrors?: string[];
   compression?: 'gzip' | 'none';
   compressedSha256?: string;
   compressedSize?: number;
+  /** Uncompressed SHA-256 hex digest (empty string skips uncompressed hash check when compressedSha256 is verified). */
   sha256: string;
+  /** Uncompressed byte size (0 when unknown beforehand; actual size is recorded upon extraction). */
   size: number;
   license?: string;
 }
@@ -59,6 +63,7 @@ export interface RoseSupportingAssetEntry {
   name: string;
   file: string;
   url: string;
+  mirrors?: string[];
   compression?: 'gzip' | 'none';
   compressedSha256?: string;
   compressedSize?: number;
@@ -82,6 +87,8 @@ export interface RoseModelInfo extends RoseManifestModelEntry {
   installed: boolean;
   loaded: boolean;
   localPath?: string;
+  /** Actual byte size stored on device when installed. */
+  installedSize?: number;
 }
 
 export interface RoseDownloadProgressEvent {
@@ -120,9 +127,13 @@ export interface RoseContextBiasing {
 }
 
 export interface RoseInitializeOptions {
-  /** Custom model catalogue manifest. Defaults to built-in official manifest. */
+  /** Custom model catalogue manifest. Defaults to built-in official TinyASR manifest. */
   manifest?: RoseManifest;
-  /** Optional directory override on device for storing models. */
+  /** Optional remote manifest JSON URL to fetch and cache locally when reachable. */
+  manifestUrl?: string;
+  /** Additional custom/private TinyASR-compatible model entries merged into the catalogue. */
+  extraModels?: RoseManifestModelEntry[];
+  /** Persistent directory override on device for storing downloaded/imported models. */
   modelsDir?: string;
   /** Worker thread count for TinyASR (0 = auto-detect big cores). */
   threads?: number;
@@ -133,14 +144,36 @@ export interface RoseInitializeOptions {
 export interface RoseDownloadOptions {
   /** Override download URL for this model. */
   url?: string;
+  /** Fallback mirror URLs tried if primary URL fails. */
+  mirrors?: string[];
   /** Override expected uncompressed SHA-256 hex digest. */
   sha256?: string;
   /** Also download optional TinyPAR paragraph segmentation model. */
   includeParagraphModel?: boolean;
+  /** Force re-download even if a valid copy is already saved on device. */
+  force?: boolean;
+}
+
+export interface RoseImportModelOptions {
+  /** Expected uncompressed SHA-256 hex digest to verify before saving. */
+  sha256?: string;
+  /** Optional local Silero VAD `.onnx` path to import alongside the ASR model. */
+  vadPath?: string;
+}
+
+export interface RoseLoadFromPathOptions {
+  /** Absolute local path to an uncompressed `.tzf` model file. */
+  asrPath: string;
+  /** Absolute local path to `silero_vad.onnx` (falls back to cached VAD in modelsDir if omitted). */
+  vadPath?: string;
+  /** Optional path to `tinypar.tpar`. */
+  paraPath?: string;
+  /** Identifier reported by `list()` / `loaded` state. Defaults to file name. */
+  modelId?: string;
 }
 
 export interface RoseStartOptions {
-  /** Single ISO language code to recognize (e.g. 'en', 'bn', 'hi'). */
+  /** Single ISO language code to recognize (e.g. 'en', 'bn', 'hi', 'fr'). */
   language: string;
   /** Full-context re-decode beam width (0/default = 4, 1 = greedy fastest). */
   beam?: number;

@@ -6,6 +6,7 @@ import {
   setRoseNativeModule,
   type RoseEventMap,
   type RoseEventName,
+  type RoseManifestModelEntry,
   type RoseNativeModuleInterface,
 } from '@rhq/rose';
 import { RoseDemoController } from '../src/roseController.ts';
@@ -13,6 +14,7 @@ import { RoseDemoController } from '../src/roseController.ts';
 function createHarnessNativeModule() {
   const listeners = new Map<RoseEventName, Set<(ev: unknown) => void>>();
   let loaded: string | null = null;
+  let models: RoseManifestModelEntry[] = [...DEFAULT_MANIFEST.models];
   const installed = new Set<string>();
 
   const emit = <K extends RoseEventName>(name: K, payload: RoseEventMap[K]) => {
@@ -21,14 +23,31 @@ function createHarnessNativeModule() {
     }
   };
 
+  const toInfo = (m: RoseManifestModelEntry) => ({
+    ...m,
+    installed: installed.has(m.id),
+    loaded: loaded === m.id,
+    localPath: installed.has(m.id) ? `/data/rose/${m.file}` : undefined,
+  });
+
   const nativeMod: RoseNativeModuleInterface = {
     async initialize() {},
     async listModels() {
-      return DEFAULT_MANIFEST.models.map((m) => ({
-        ...m,
-        installed: installed.has(m.id),
-        loaded: loaded === m.id,
-      }));
+      return models.map(toInfo);
+    },
+    async isModelInstalled(modelId) {
+      return installed.has(modelId);
+    },
+    async getModelPath(modelId) {
+      return installed.has(modelId) ? `/data/rose/${modelId}.tzf` : null;
+    },
+    async verifyModel(modelId) {
+      return installed.has(modelId);
+    },
+    async registerModels(modelsJson) {
+      const extra = JSON.parse(modelsJson) as RoseManifestModelEntry[];
+      models = [...models, ...extra];
+      return models.map(toInfo);
     },
     async downloadModel(modelId) {
       emit('onDownloadProgress', {
@@ -46,14 +65,21 @@ function createHarnessNativeModule() {
         progress: 1,
         stage: 'complete',
       });
-      const entry = DEFAULT_MANIFEST.models.find((m) => m.id === modelId)!;
-      return { ...entry, installed: true, loaded: false };
+      return toInfo(models.find((m) => m.id === modelId)!);
+    },
+    async importModel(modelId) {
+      installed.add(modelId);
+      return toInfo(models.find((m) => m.id === modelId)!);
     },
     async deleteModel(modelId) {
       installed.delete(modelId);
     },
     async loadModel(modelId) {
       loaded = modelId;
+      return ['en'];
+    },
+    async loadModelFromPath() {
+      loaded = 'custom';
       return ['en'];
     },
     async unloadModel() {
@@ -123,7 +149,7 @@ function createHarnessNativeModule() {
   return nativeMod;
 }
 
-test('RoseDemoController drives model download, live partial/committed dictation, and file transcription', async () => {
+test('RoseDemoController drives persistent models, import, extra sources, live dictation, and file transcription', async () => {
   setRoseNativeModule(createHarnessNativeModule());
   const controller = new RoseDemoController();
 
@@ -136,6 +162,21 @@ test('RoseDemoController drives model download, live partial/committed dictation
     const enModel = controller.getSnapshot().models.find((m) => m.id === 'en');
     assert.equal(enModel?.installed, true);
     assert.equal(enModel?.loaded, true);
+
+    await controller.registerExtraModel({
+      id: 'en-extra',
+      name: 'English Extra',
+      defaultLanguage: 'en',
+      languages: ['en'],
+      file: 'en-extra.tzf',
+      url: 'https://cdn.example.com/en-extra.tzf.gz',
+      sha256: '',
+      size: 0,
+    });
+    assert.ok(controller.getSnapshot().models.some((m) => m.id === 'en-extra'));
+
+    await controller.importLocalModel('en-extra', 'file:///sdcard/Download/en-extra.tzf');
+    assert.equal(controller.getSnapshot().models.find((m) => m.id === 'en-extra')?.installed, true);
 
     await controller.startDictation('en');
     assert.equal(controller.getSnapshot().engineState, 'recording');

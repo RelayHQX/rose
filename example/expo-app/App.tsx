@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -16,6 +17,7 @@ export default function App() {
   const controller = useMemo(() => new RoseDemoController(), []);
   const [state, setState] = useState<RoseControllerSnapshot>(() => controller.getSnapshot());
   const [busyModelId, setBusyModelId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
   const [elapsedSec, setElapsedSec] = useState(0);
 
   useEffect(() => {
@@ -39,7 +41,19 @@ export default function App() {
   }, [state.engineState]);
 
   const isRecording = state.engineState === 'recording';
-  const hasLoadedModel = state.models.some((m) => m.loaded);
+  const loadedModel = state.models.find((m) => m.loaded);
+  const hasLoadedModel = Boolean(loadedModel);
+
+  const filteredModels = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return state.models;
+    return state.models.filter(
+      (m) =>
+        m.id.toLowerCase().includes(q) ||
+        m.name.toLowerCase().includes(q) ||
+        m.languages.some((l) => l.toLowerCase().includes(q))
+    );
+  }, [state.models, search]);
 
   const handleModelPress = async (modelId: string, installed: boolean) => {
     setBusyModelId(modelId);
@@ -49,6 +63,22 @@ export default function App() {
       } else {
         await controller.downloadAndLoad(modelId);
       }
+    } catch (err) {
+      console.warn(err);
+    } finally {
+      setBusyModelId(null);
+    }
+  };
+
+  const handleImportModel = async (modelId: string) => {
+    const picked = await DocumentPicker.getDocumentAsync({
+      type: ['*/*'],
+      copyToCacheDirectory: true,
+    });
+    if (picked.canceled || !picked.assets?.[0]?.uri) return;
+    setBusyModelId(modelId);
+    try {
+      await controller.importLocalModel(modelId, picked.assets[0].uri);
     } catch (err) {
       console.warn(err);
     } finally {
@@ -71,13 +101,20 @@ export default function App() {
     return `${m}:${s}`;
   };
 
+  const formatSize = (bytes: number, compressedBytes?: number) => {
+    const effective = bytes > 0 ? bytes : compressedBytes ?? 0;
+    return `${(effective / (1024 * 1024)).toFixed(1)} MiB`;
+  };
+
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.header}>
           <Text style={styles.title}>Rose</Text>
-          <Text style={styles.subtitle}>Speech, locally. · On-device TinyASR</Text>
+          <Text style={styles.subtitle}>
+            Speech, locally. · {state.models.length} TinyASR model packs
+          </Text>
         </View>
 
         {state.error ? (
@@ -88,18 +125,42 @@ export default function App() {
 
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Live Dictation ({state.selectedLanguage.toUpperCase()})</Text>
+            <Text style={styles.cardTitle}>Live Dictation ({state.selectedLanguage})</Text>
             <Text style={styles.badge}>
               {isRecording ? `Recording · ${formatTimer(elapsedSec)}` : state.engineState}
             </Text>
           </View>
+
+          {loadedModel && loadedModel.languages.length > 1 ? (
+            <View style={styles.langChips}>
+              {loadedModel.languages.map((lang) => (
+                <TouchableOpacity
+                  key={lang}
+                  style={[
+                    styles.langChip,
+                    state.selectedLanguage === lang && styles.langChipActive,
+                  ]}
+                  onPress={() => controller.setLanguage(lang)}
+                >
+                  <Text
+                    style={[
+                      styles.langChipText,
+                      state.selectedLanguage === lang && styles.langChipTextActive,
+                    ]}
+                  >
+                    {lang}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          ) : null}
 
           <View style={styles.transcriptBox}>
             {!state.committedText && !state.partialText ? (
               <Text style={styles.placeholder}>
                 {hasLoadedModel
                   ? 'Tap Start Dictation and speak naturally...'
-                  : 'Download and load a language model below to begin.'}
+                  : 'Download once (saved on device) or import a local .tzf model below.'}
               </Text>
             ) : (
               <Text style={styles.transcriptText}>
@@ -147,7 +208,18 @@ export default function App() {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Language Models</Text>
+          <Text style={styles.cardTitle}>On-Device Model Store</Text>
+          <Text style={styles.hintText}>
+            Models download once, verify SHA-256, and stay saved on your device for offline loading.
+          </Text>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search language or model (e.g. en, bn, hi, fr, ar, ja)..."
+            value={search}
+            onChangeText={setSearch}
+            autoCapitalize="none"
+          />
+
           {state.downloadProgress ? (
             <View style={styles.progressBox}>
               <Text style={styles.progressText}>
@@ -159,27 +231,47 @@ export default function App() {
             </View>
           ) : null}
 
-          {state.models.map((m) => (
+          {filteredModels.map((m) => (
             <View key={m.id} style={styles.modelRow}>
               <View style={styles.modelMeta}>
                 <Text style={styles.modelName}>{m.name}</Text>
                 <Text style={styles.modelSub}>
-                  {m.languages.join(', ')} · {(m.size / (1024 * 1024)).toFixed(1)} MiB
+                  {m.languages.join(', ')} · {formatSize(m.size, m.compressedSize)}
+                  {m.installed ? ' · Saved on device' : ''}
                 </Text>
               </View>
-              <TouchableOpacity
-                style={[styles.modelBtn, m.loaded && styles.loadedBtn]}
-                disabled={busyModelId !== null || isRecording}
-                onPress={() => handleModelPress(m.id, m.installed)}
-              >
-                {busyModelId === m.id ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
+              <View style={styles.modelActions}>
+                <TouchableOpacity
+                  style={[styles.modelBtn, m.loaded && styles.loadedBtn]}
+                  disabled={busyModelId !== null || isRecording}
+                  onPress={() => handleModelPress(m.id, m.installed)}
+                >
+                  {busyModelId === m.id ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Text style={styles.modelBtnText}>
+                      {m.loaded ? 'Loaded' : m.installed ? 'Load' : 'Download'}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+                {m.installed ? (
+                  <TouchableOpacity
+                    style={styles.iconBtn}
+                    disabled={busyModelId !== null || isRecording}
+                    onPress={() => controller.deleteModel(m.id)}
+                  >
+                    <Text style={styles.iconBtnText}>Del</Text>
+                  </TouchableOpacity>
                 ) : (
-                  <Text style={styles.modelBtnText}>
-                    {m.loaded ? 'Loaded' : m.installed ? 'Load' : 'Download'}
-                  </Text>
+                  <TouchableOpacity
+                    style={styles.iconBtn}
+                    disabled={busyModelId !== null || isRecording}
+                    onPress={() => handleImportModel(m.id)}
+                  >
+                    <Text style={styles.iconBtnText}>Import</Text>
+                  </TouchableOpacity>
                 )}
-              </TouchableOpacity>
+              </View>
             </View>
           ))}
         </View>
@@ -206,7 +298,18 @@ const styles = StyleSheet.create({
   },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   cardTitle: { fontSize: 16, fontWeight: '600', color: '#111827' },
+  hintText: { fontSize: 12, color: '#6b7280' },
   badge: { fontSize: 12, color: '#4b5563', fontWeight: '500' },
+  langChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  langChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: '#f3f4f6',
+  },
+  langChipActive: { backgroundColor: '#111827' },
+  langChipText: { fontSize: 12, color: '#374151', fontWeight: '500' },
+  langChipTextActive: { color: '#ffffff' },
   transcriptBox: {
     minHeight: 140,
     backgroundColor: '#f9fafb',
@@ -226,6 +329,15 @@ const styles = StyleSheet.create({
   secondaryBtn: { backgroundColor: '#e5e7eb', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 8 },
   secondaryBtnText: { color: '#111827', fontWeight: '600', fontSize: 14 },
   disabledBtn: { opacity: 0.5 },
+  searchInput: {
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 14,
+    backgroundColor: '#f9fafb',
+  },
   progressBox: { backgroundColor: '#eef2ff', padding: 10, borderRadius: 8 },
   progressText: { color: '#3730a3', fontSize: 13 },
   modelRow: {
@@ -236,17 +348,25 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#f3f4f6',
   },
-  modelMeta: { flex: 1, paddingRight: 12 },
-  modelName: { fontSize: 15, fontWeight: '600', color: '#111827' },
+  modelMeta: { flex: 1, paddingRight: 8 },
+  modelName: { fontSize: 14, fontWeight: '600', color: '#111827' },
   modelSub: { fontSize: 12, color: '#6b7280', marginTop: 2 },
+  modelActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   modelBtn: {
     backgroundColor: '#2563eb',
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
-    minWidth: 92,
+    minWidth: 84,
     alignItems: 'center',
   },
   loadedBtn: { backgroundColor: '#059669' },
   modelBtnText: { color: '#ffffff', fontWeight: '600', fontSize: 13 },
+  iconBtn: {
+    backgroundColor: '#f3f4f6',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  iconBtnText: { color: '#374151', fontWeight: '600', fontSize: 12 },
 });

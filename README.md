@@ -5,97 +5,81 @@
 An offline-first, on-device speech recognition SDK for React Native and Expo, powered by [TinyASR](https://github.com/RelayHQX/tinyasr).
 
 - **GitHub:** [`RelayHQX/rose`](https://github.com/RelayHQX/rose)
-- **Package:** `@rhq/rose`
-- **Engine:** [`RelayHQX/tinyasr`](https://github.com/RelayHQX/tinyasr) (Rust + INT4 Zipformer + Silero VAD)
+- **Package:** [`@rhq/rose`](packages/react-native/README.md)
+- **Engine:** [`RelayHQX/tinyasr`](https://github.com/RelayHQX/tinyasr) (Rust + INT4 Zipformer + Silero VAD + TinyPAR)
 - **First platform:** Android (`arm64-v8a`, `x86_64`)
+
+## Highlights
+
+- **Download once, store permanently:** Models are verified via SHA-256 and saved in persistent on-device storage (`<filesDir>/rose-models` or custom `modelsDir`). Once saved, `Rose.models.load()` runs 100% offline without re-downloading.
+- **Import local models:** Load or import user-provided `.tzf` / `.tzf.gz` files via `Rose.models.importFile()` or `Rose.models.loadFromPath()`.
+- **38 TinyASR language packs + extra sources:** Built-in catalog with primary HuggingFace + fallback GitHub mirrors, plus `extraModels`, `manifestUrl`, and `Rose.models.register()` for custom/private model sources.
+- **Live streaming & file transcription:** Distinguishes stable `committedText` from revisable `partialText`, supports `eou` end-of-turn events, context biasing, and WAV/MP3/M4A/AAC/OGG/FLAC file transcription.
 
 ## Quick Start
 
 ```typescript
 import { Rose } from '@rhq/rose';
 
-// 1. Initialize runtime & model manager
-await Rose.initialize();
-
-// 2. Request microphone permission
+await Rose.initialize({ enableParagraphSegmentation: true });
 await Rose.requestPermissions();
 
-// 3. Download and load English model (~31 MiB compressed)
-await Rose.models.download('en');
+// Download once (saved persistently on device; skips if already installed)
+if (!(await Rose.models.isInstalled('en'))) {
+  await Rose.models.download('en');
+}
+
+// Load from local device storage
 await Rose.models.load('en');
 
-// 4. Subscribe to live partial + committed transcription events
 const subscription = Rose.addListener('onTranscription', (event) => {
   console.log('Committed:', event.committedText);
   console.log('Partial:', event.partialText);
-  console.log('Final?:', event.isFinal);
 });
 
-// 5. Start live dictation
 await Rose.start({ language: 'en' });
-
-// 6. Stop and obtain final second-pass result
 const result = await Rose.stop();
 console.log(result.text);
 
-// 7. Cleanup
 subscription.remove();
 await Rose.release();
 ```
-
-## Public API
-
-| API | Purpose |
-| --- | --- |
-| `Rose.initialize(options?)` | Initialize native runtime and model manager |
-| `Rose.models.list()` | List available models and install/load status |
-| `Rose.models.download(id, options?)` | Download, verify SHA-256, and unpack model + Silero VAD |
-| `Rose.models.load(id)` | Load recognizer + VAD (+ optional TinyPAR) into memory |
-| `Rose.models.unload()` | Unload active model from native memory |
-| `Rose.models.remove(id)` | Remove downloaded model files from disk |
-| `Rose.start(options)` | Start microphone recording & live streaming inference |
-| `Rose.stop()` | Finish dictation and run final full-context pass |
-| `Rose.cancel()` | Cancel active recording and discard session |
-| `Rose.transcribeFile(path, options)` | Transcribe WAV or encoded audio files on-device |
-| `Rose.getPermissions()` / `Rose.requestPermissions()` | Check or request `RECORD_AUDIO` permission |
-| `Rose.addListener(event, cb)` | Listen to `onTranscription`, `onDownloadProgress`, `onFileProgress`, `onStateChange`, `onError` |
-| `Rose.release()` | Release all native resources |
 
 ## Repository Structure
 
 ```text
 rose/
-├── packages/react-native/   # @rhq/rose TypeScript SDK, Kotlin Expo module, JNI C++ bridge
+├── packages/react-native/   # @rhq/rose TypeScript SDK, package README, Kotlin Expo module, JNI C++ bridge
 ├── native/tinyasr/          # TinyASR fork submodule (code-only, single commit)
 ├── native/include/          # tinyasr.h and tinylid.h
-├── models/                  # manifest.json (model binaries are gitignored & downloaded on demand)
-├── example/expo-app/        # Expo example app demonstrating live dictation & file transcription
+├── models/                  # manifest.json (38 TinyASR packs + mirrors; binaries gitignored)
+├── example/expo-app/        # Expo example app demonstrating persistent models, import, live dictation & files
 ├── scripts/                 # Android build, model download & checksum verification scripts
-├── tests/                   # Native C++/JNI end-to-end integration tests
-└── docs/                    # Architecture, models, and Android setup documentation
+├── tests/                   # Native C++ TinyASR integration tests
+└── docs/                    # API reference, architecture, models, and Android setup docs
 ```
 
-## Building from Source
+## Building & Testing from Source
 
 ```bash
-# Initialize submodule
 git submodule update --init --recursive
-
-# Build libtinyasr.a for Android arm64-v8a and x86_64
+npm install
 ./scripts/build-android.sh
-
-# Download and verify the English model for local/native tests
 ./scripts/download-model.sh en
-./scripts/verify-model.sh en
 
-# Run TypeScript tests
+npm run build
+npm run typecheck
 npm test
+npm --workspace=rose-example-app test
+bash tests/native/run_native_test.sh
 ```
 
 ## Documentation
 
+- [Package README (`@rhq/rose`)](packages/react-native/README.md)
+- [Full API Reference](docs/api.md)
 - [Architecture](docs/architecture.md)
-- [Models & Checksums](docs/models.md)
+- [Models, Storage & Extra Sources](docs/models.md)
 - [Android Setup](docs/android-setup.md)
 
 ## Licensing

@@ -26,9 +26,14 @@ if target_id == "all":
 else:
     found = None
     for m in manifest.get("models", []):
-        if m["id"] == target_id or target_id in m.get("languages", []):
+        if m["id"].lower() == target_id.lower():
             found = m
             break
+    if not found:
+        for m in manifest.get("models", []):
+            if any(l.lower() == target_id.lower() for l in m.get("languages", [])):
+                found = m
+                break
     if not found:
         sys.stderr.write(f"Unknown model id: {target_id}\n")
         sys.exit(1)
@@ -50,8 +55,10 @@ for item in items:
         continue
     size = os.path.getsize(path)
     sha = sha256_file(path)
-    if size != item["size"] or sha != item["sha256"]:
-        print(f"[mismatch] {item['file']}: size {size} (expected {item['size']}), sha256 {sha} (expected {item['sha256']})")
+    expected_size = item.get("size") or 0
+    expected_sha = item.get("sha256") or ""
+    if (expected_size > 0 and size != expected_size) or (expected_sha and sha != expected_sha):
+        print(f"[mismatch] {item['file']}: size {size} (expected {expected_size}), sha256 {sha} (expected {expected_sha})")
         failed = True
     else:
         print(f"[ok] {item['file']} ({size} bytes, sha256={sha[:12]}...)")

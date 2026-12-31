@@ -35,9 +35,14 @@ elif target_id in manifest.get("supporting", {}):
 else:
     found = None
     for m in manifest.get("models", []):
-        if m["id"] == target_id or target_id in m.get("languages", []):
+        if m["id"].lower() == target_id.lower():
             found = m
             break
+    if not found:
+        for m in manifest.get("models", []):
+            if any(l.lower() == target_id.lower() for l in m.get("languages", [])):
+                found = m
+                break
     if not found:
         sys.stderr.write(f"Unknown model id or language: {target_id}\n")
         sys.exit(1)
@@ -50,17 +55,37 @@ def sha256_file(path):
             h.update(chunk)
     return h.hexdigest()
 
+def download_with_mirrors(urls, dst):
+    last_err = None
+    for u in urls:
+        try:
+            print(f"[download] {u}")
+            urllib.request.urlretrieve(u, dst)
+            return
+        except Exception as e:
+            last_err = e
+            if os.path.exists(dst):
+                os.remove(dst)
+    raise last_err
+
 for item in items:
     out_path = os.path.join(models_dir, item["file"])
-    if os.path.exists(out_path):
-        if os.path.getsize(out_path) == item["size"] and sha256_file(out_path) == item["sha256"]:
-            print(f"[ok] {item['file']} already present and verified")
+    expected_sha = item.get("sha256") or ""
+    expected_size = item.get("size") or 0
+
+    if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
+        if expected_sha and expected_size > 0:
+            if os.path.getsize(out_path) == expected_size and sha256_file(out_path) == expected_sha:
+                print(f"[ok] {item['file']} already present and verified")
+                continue
+        elif not expected_sha:
+            print(f"[ok] {item['file']} already saved locally ({os.path.getsize(out_path)} bytes)")
             continue
 
     tmp_gz = out_path + ".gz.tmp"
     tmp_out = out_path + ".tmp"
-    print(f"[download] {item['id']} -> {item['url']}")
-    urllib.request.urlretrieve(item["url"], tmp_gz)
+    urls = [item["url"]] + item.get("mirrors", [])
+    download_with_mirrors(urls, tmp_gz)
 
     if item.get("compressedSha256"):
         got = sha256_file(tmp_gz)
@@ -78,10 +103,13 @@ for item in items:
 
     got_sha = sha256_file(tmp_out)
     got_size = os.path.getsize(tmp_out)
-    if got_sha != item["sha256"] or got_size != item["size"]:
+    if expected_sha and got_sha != expected_sha:
         os.remove(tmp_out)
-        raise RuntimeError(f"Uncompressed checksum/size mismatch for {item['file']}: got {got_sha} ({got_size} bytes)")
+        raise RuntimeError(f"Uncompressed checksum mismatch for {item['file']}: got {got_sha}")
+    if expected_size > 0 and got_size != expected_size:
+        os.remove(tmp_out)
+        raise RuntimeError(f"Uncompressed size mismatch for {item['file']}: got {got_size}")
 
     os.replace(tmp_out, out_path)
-    print(f"[verified] {item['file']} ({got_size} bytes)")
+    print(f"[verified] {item['file']} ({got_size} bytes, sha256={got_sha[:12]}...)")
 PY
